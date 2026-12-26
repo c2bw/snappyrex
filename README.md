@@ -11,12 +11,35 @@ The package can be installed by adding `snappyrex` to your list of dependencies 
 ```elixir
 def deps do
   [
-    {:snappyrex, "~> 0.1.1"}
+    {:snappyrex, "~> 0.2.0"}
   ]
 end
 ```
 
-***Note: Rust toolchain is required to compile the library.***
+Compiling downloads a precompiled library from the [GitHub release](https://github.com/c2bw/snappyrex/releases) and verifies its checksum, so you don't need Rust on these systems:
+
+| System | Processors |
+| --- | --- |
+| Linux with glibc 2.35 or later | x86-64, arm64 |
+| Alpine Linux (musl) | x86-64, arm64 |
+| macOS | Intel, Apple silicon |
+| Windows | x86-64 |
+
+### Building from source
+
+Elsewhere, or if you prefer your own build, install [Rust](https://rustup.rs) 1.91 or later and add Rustler to your dependencies:
+
+```elixir
+{:rustler, "~> 0.38.0", optional: true, runtime: false}
+```
+
+Then force the build in your configuration:
+
+```elixir
+config :rustler_precompiled, :force_build, snappyrex: true
+```
+
+Or set `SNAPPYREX_BUILD_FROM_SOURCE=1` when compiling. As a Git dependency, Snappyrex is always built from source, so it needs Rust and Rustler too.
 
 ### Usage
 

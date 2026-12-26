@@ -29,4 +29,7 @@ snappyrex-*.tar
 /target/
 
 # Ignore the compiled dynamic library for snappy_nif on all platforms
-/priv/native/libsnappy_nif.*
+/priv/native/*snappy_nif.*
+
+# Written for each release by scripts/checksums.sh. It makes a checkout use the released library.
+/checksum-*.exs

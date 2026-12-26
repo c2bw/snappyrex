@@ -15,14 +15,17 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - elixir: '1.18'
+          # Newer versions of Ubuntu have no builds of OTP 25.
+          - os: ubuntu-24.04
+            elixir: '1.18'
             otp: '25'
-          - elixir: '1.20'
+          - os: ubuntu-latest
+            elixir: '1.20'
             otp: '29'
             lint: true
     steps:

@@ -38,6 +38,9 @@ fn frame_decompress<'a>(env: rustler::Env<'a>, data: Binary<'a>) -> Result<Binar
 
 // Raw Format
 
+// The densest element of the format is a 3-byte copy that produces 64 bytes.
+const MAX_RAW_EXPANSION: usize = 22;
+
 #[rustler::nif(schedule = "DirtyCpu")]
 fn raw_compress<'a>(env: rustler::Env<'a>, data: Binary<'a>) -> Result<Binary<'a>, Error> {
     let compressed = snap::raw::Encoder::new()
@@ -48,10 +51,24 @@ fn raw_compress<'a>(env: rustler::Env<'a>, data: Binary<'a>) -> Result<Binary<'a
 
 #[rustler::nif(schedule = "DirtyCpu")]
 fn raw_decompress<'a>(env: rustler::Env<'a>, data: Binary<'a>) -> Result<Binary<'a>, Error> {
-    let decompressed = snap::raw::Decoder::new()
-        .decompress_vec(&data)
-        .map_err(|_| Error::Atom("decompression_failed"))?;
-    vec_to_binary(decompressed, env).ok_or(Error::Atom("decompression_failed"))
+    let failed = || Error::Atom("decompression_failed");
+
+    // The header is untrusted and can claim up to 4 GiB. A failed allocation in Rust would abort
+    // the VM, so reject impossible sizes and allocate a binary, which can fail safely.
+    let len = snap::raw::decompress_len(&data).map_err(|_| failed())?;
+    if len > data.len().saturating_mul(MAX_RAW_EXPANSION) {
+        return Err(failed());
+    }
+
+    let mut binary = OwnedBinary::new(len).ok_or_else(failed)?;
+    let written = snap::raw::Decoder::new()
+        .decompress(&data, binary.as_mut_slice())
+        .map_err(|_| failed())?;
+    // Never return bytes that were not written.
+    if written != len {
+        return Err(failed());
+    }
+    Ok(binary.release(env))
 }
 
 // Helper

@@ -66,13 +66,15 @@ defmodule Snappyrex.MixProject do
         "mix.exs",
         "mix.lock",
         "README.md",
+        "CHANGELOG.md",
         "LICENSE",
         "THIRD_PARTY_NOTICES.txt"
       ],
       licenses: ["MIT"],
       links: %{
         "GitHub" => @url,
-        "Documentation" => "https://hexdocs.pm/snappyrex"
+        "Documentation" => "https://hexdocs.pm/snappyrex",
+        "Changelog" => "https://hexdocs.pm/snappyrex/changelog.html"
       }
     ]
   end
@@ -83,7 +85,8 @@ defmodule Snappyrex.MixProject do
       name: "Snappyrex",
       canonical: "http://hexdocs.pm/snappyrex",
       source_url: @url,
-      extras: ["README.md", "LICENSE"]
+      source_ref: "v#{@version}",
+      extras: ["README.md", "CHANGELOG.md", "LICENSE"]
     ]
   end
 

@@ -1,0 +1,45 @@
+name: Check
+
+on:
+  push:
+    # Tags run release.yml instead.
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - elixir: '1.18'
+            otp: '25'
+          - elixir: '1.20'
+            otp: '29'
+            lint: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ matrix.otp }}
+          elixir-version: ${{ matrix.elixir }}
+      - run: rustup update stable && rustup default stable
+      - run: mix deps.get --check-locked
+      - if: matrix.lint
+        run: |
+          rustup component add rustfmt clippy
+          mix format --check-formatted
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+      - run: mix compile --warnings-as-errors
+        env:
+          MIX_ENV: test
+      - run: mix test

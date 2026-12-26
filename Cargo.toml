@@ -2,3 +2,6 @@
 resolver = "2"
 
 members = ["native/snappy_nif"]
+
+[profile.release]
+strip = "symbols"

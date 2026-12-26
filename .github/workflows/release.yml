@@ -1,0 +1,150 @@
+name: Release
+
+# Builds the NIF for every target, installs the resulting package on each system, and, for a
+# version tag, makes the GitHub release. Start it by hand to rehearse without releasing.
+# Publishing to Hex stays a manual step: see RELEASING.md.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - if: github.ref_type == 'tag'
+        run: grep -qxF "  @version \"${GITHUB_REF_NAME#v}\"" mix.exs
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest Ubuntu, because the library needs at least the glibc it was built with.
+          - {target: x86_64-unknown-linux-gnu, os: ubuntu-22.04}
+          - {target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm}
+          - {target: x86_64-unknown-linux-musl, os: ubuntu-latest, image: 'rust:1-alpine'}
+          - {target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, image: 'rust:1-alpine'}
+          - {target: x86_64-apple-darwin, os: macos-15-intel}
+          - {target: aarch64-apple-darwin, os: macos-15}
+          - {target: x86_64-pc-windows-msvc, os: windows-latest}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - if: ${{ !matrix.image }}
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          rustup target add ${{ matrix.target }}
+          scripts/archive.sh ${{ matrix.target }} archives
+      # GitHub's own steps do not run inside Alpine on ARM, so this starts the container itself.
+      - if: matrix.image
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work ${{ matrix.image }} sh -c \
+            'apk add --no-cache bash musl-dev && scripts/archive.sh ${{ matrix.target }} archives'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: archive-${{ matrix.target }}
+          path: archives/*.tar.gz
+          if-no-files-found: error
+
+  package:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: '29'
+          elixir-version: '1.20'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: archive-*
+          path: archives
+          merge-multiple: true
+      - run: rustup update stable && rustup default stable
+      - run: mix deps.get --check-locked
+      - run: |
+          python3 -m http.server 8000 --bind 127.0.0.1 &
+          curl -fsS --retry 10 --retry-connrefused -o /dev/null http://127.0.0.1:8000/
+          SNAPPYREX_PRECOMPILED_BASE_URL=http://127.0.0.1:8000/archives scripts/checksums.sh
+      - run: mix hex.build --output archives/snappyrex.tar
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: archives
+          if-no-files-found: error
+
+  install:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-22.04}
+          - {os: ubuntu-22.04-arm}
+          - {os: ubuntu-latest, image: 'elixir:1.20-otp-29-alpine'}
+          - {os: ubuntu-24.04-arm, image: 'elixir:1.20-otp-29-alpine'}
+          - {os: macos-15-intel}
+          - {os: macos-15}
+          - {os: windows-latest}
+    runs-on: ${{ matrix.os }}
+    env:
+      SNAPPYREX_PRECOMPILED_BASE_URL: http://127.0.0.1:8000/archives
+    steps:
+      - uses: actions/checkout@v7
+      - if: ${{ !matrix.image }}
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: '29'
+          elixir-version: '1.20'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: archives
+      - env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          python -m http.server 8000 --bind 127.0.0.1 &
+          curl -fsS --retry 10 --retry-connrefused -o /dev/null http://127.0.0.1:8000/
+          if [ -n "$IMAGE" ]; then
+            docker run --rm --network host -e SNAPPYREX_PRECOMPILED_BASE_URL \
+              -v "$PWD:/work:ro" -w /work "$IMAGE" sh -c \
+              'apk add --no-cache bash && mix local.hex --force && scripts/smoke.sh archives/snappyrex.tar'
+          else
+            scripts/smoke.sh archives/snappyrex.tar
+          fi
+
+  # Uploads exactly the archives that were tested. Fails if the release exists: archives that
+  # people may have downloaded must never change.
+  github-release:
+    if: github.ref_type == 'tag'
+    needs: install
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: archives
+      - run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$GITHUB_REF_NAME" --generate-notes archives/*.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}

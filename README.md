@@ -66,16 +66,20 @@ iex> Snappyrex.decompress(<<255, 6, 0, 0, 115, 78, 97, 80, 112, 89, 1, 9, 0, 0, 
 
 ### Performance
 
-Tested using [`benchee`](https://github.com/bencheeorg/benchee) against [`snappyer`](https://github.com/zmstone/snappyer):
+Raw format, average time to process all of [`testdata`](https://github.com/google/snappy/tree/49087d4e1463707da50f9a53da80d5af932418ce/testdata) from the official `google/snappy` repository, against [`snappyer`](https://github.com/zmstone/snappyer), a NIF of Google's C++ library:
 
+| | Compress | Decompress |
+| --- | --- | --- |
+| Snappyrex | 11.5 ms | 3.0 ms |
+| snappyer 1.2.10, as installed | 50 ms (4.4x slower) | 15.6 ms (5x slower) |
+| snappyer 1.2.10, built with `-O2` | 12.2 ms (1.1x slower) | 3.6 ms (1.2x slower) |
+
+By default, snappyer compiles its C++ code without optimizations, which accounts for most of the difference. The times vary by several percent between runs.
+
+Measured on an Intel Xeon Gold 5118 with Elixir 1.20 and OTP 29. To run the [benchmark](https://github.com/c2bw/snappyrex/blob/main/benchmarks/full_suite.exs) yourself, in a checkout with a C++ compiler:
+
+```sh
+MIX_ENV=bench mix do deps.get + run benchmarks/full_suite.exs
 ```
-Name                ips        average  deviation         median         99th %
-snappyrex        161.32        6.20 ms     ±2.13%        6.17 ms        6.73 ms
-snappyer          32.05       31.20 ms     ±0.52%       31.17 ms       31.75 ms
 
-Comparison:
-snappyrex        161.32
-snappyer          32.05 - 5.03x slower +25.00 ms
-```
-
-Input is [`testdata`](https://github.com/google/snappy/tree/49087d4e1463707da50f9a53da80d5af932418ce/testdata) from the official `google/snappy` repository
+To build snappyer with optimizations, run `mix deps.clean snappyer` and set `CXXFLAGS="-O2 -DNDEBUG"` for the command above.

@@ -43,7 +43,9 @@ defmodule Snappyrex.MixProject do
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
-      {:benchee, "~> 1.3", only: :dev, runtime: false},
+      # Only for benchmarks/, in an environment of its own because snappyer needs a C compiler.
+      {:benchee, "~> 1.3", only: :bench, runtime: false},
+      {:snappyer, "~> 1.2", only: :bench, runtime: false},
       {:ex_doc, "~> 0.37.3", only: :dev, runtime: false},
       # Only needed to build the NIF from source.
       {:rustler, "~> 0.38.0", optional: true, runtime: false},
